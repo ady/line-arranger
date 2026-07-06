@@ -438,4 +438,45 @@
   setupDropZone(inboxList, "inbox");
   setupDropZone(pageList, "page");
   render();
+
+  const BUILD_INFO_KEY = "line-arranger-build-info-v1";
+  const BUILD_INFO_TTL = 60 * 60 * 1000;
+  const buildInfoEl = document.getElementById("build-info");
+
+  function renderBuildInfo(info) {
+    const date = new Date(info.date).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    buildInfoEl.textContent = `Build ${info.sha.slice(0, 7)} · ${date}`;
+  }
+
+  function loadCachedBuildInfo() {
+    try {
+      const raw = localStorage.getItem(BUILD_INFO_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed.sha || !parsed.date || !parsed.fetchedAt) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function fetchBuildInfo() {
+    const cached = loadCachedBuildInfo();
+    if (cached) {
+      renderBuildInfo(cached);
+      if (Date.now() - cached.fetchedAt < BUILD_INFO_TTL) return;
+    }
+    fetch("https://api.github.com/repos/ady/line-arranger/commits/main")
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("bad response"))))
+      .then((data) => {
+        const info = { sha: data.sha, date: data.commit.committer.date, fetchedAt: Date.now() };
+        localStorage.setItem(BUILD_INFO_KEY, JSON.stringify(info));
+        renderBuildInfo(info);
+      })
+      .catch(() => {
+        // Leave the cached value (if any) on screen rather than showing an error.
+      });
+  }
+
+  fetchBuildInfo();
 })();
