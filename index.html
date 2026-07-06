@@ -86,6 +86,18 @@
   </div>
 </div>
 
+<div id="load-choice-overlay" class="overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="load-choice-title">
+    <button id="load-choice-cancel" class="close-btn" title="Cancel" aria-label="Cancel">✕</button>
+    <h2 id="load-choice-title">Load saved progress</h2>
+    <p>You already have fragments and/or an arrangement on screen. What would you like to do with the loaded file?</p>
+    <div class="add-row">
+      <button id="load-choice-replace">Replace existing</button>
+      <button id="load-choice-add">Add to existing</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script src="app.js"></script>

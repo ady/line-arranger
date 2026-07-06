@@ -334,6 +334,22 @@
     downloadFile(JSON.stringify(state, null, 2), "line-arranger-project.json", "application/json");
   });
 
+  const loadChoiceOverlay = document.getElementById("load-choice-overlay");
+
+  function applyLoadedState(parsed, mode) {
+    if (mode === "replace") {
+      state = parsed;
+    } else {
+      state = {
+        inbox: state.inbox.concat(parsed.inbox.map((c) => ({ id: makeId(), text: c.text }))),
+        page: state.page.concat(parsed.page.map((c) => ({ id: makeId(), text: c.text }))),
+      };
+    }
+    saveState();
+    render();
+    showToast(mode === "replace" ? "Project loaded" : "Added to existing project");
+  }
+
   document.getElementById("import-json-input").addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -344,16 +360,39 @@
         if (!Array.isArray(parsed.inbox) || !Array.isArray(parsed.page)) {
           throw new Error("Invalid project file");
         }
-        state = parsed;
-        saveState();
-        render();
-        showToast("Project loaded");
+        if (state.inbox.length === 0 && state.page.length === 0) {
+          applyLoadedState(parsed, "replace");
+        } else {
+          loadChoiceOverlay.classList.remove("hidden");
+          loadChoiceOverlay._pending = parsed;
+        }
       } catch (err) {
         showToast("Could not load file: " + err.message);
       }
       e.target.value = "";
     };
     reader.readAsText(file);
+  });
+
+  function closeLoadChoice() {
+    loadChoiceOverlay.classList.add("hidden");
+    loadChoiceOverlay._pending = null;
+  }
+
+  document.getElementById("load-choice-replace").addEventListener("click", () => {
+    applyLoadedState(loadChoiceOverlay._pending, "replace");
+    closeLoadChoice();
+  });
+
+  document.getElementById("load-choice-add").addEventListener("click", () => {
+    applyLoadedState(loadChoiceOverlay._pending, "add");
+    closeLoadChoice();
+  });
+
+  document.getElementById("load-choice-cancel").addEventListener("click", closeLoadChoice);
+
+  loadChoiceOverlay.addEventListener("click", (e) => {
+    if (e.target === loadChoiceOverlay) closeLoadChoice();
   });
 
   document.getElementById("clear-btn").addEventListener("click", () => {
@@ -381,6 +420,7 @@
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !helpOverlay.classList.contains("hidden")) closeHelp();
+    if (e.key === "Escape" && !loadChoiceOverlay.classList.contains("hidden")) closeLoadChoice();
   });
 
   function downloadFile(content, filename, mime) {
