@@ -6,6 +6,15 @@
   /** @type {{inbox: {id:string, text:string}[], page: {id:string, text:string}[]}} */
   let state = loadState() || { inbox: [], page: [] };
 
+  // Multi-select: cards selected together can be moved as a block (e.g. a
+  // couplet or a whole verse). A selection only ever lives in one zone.
+  const selection = new Set();
+  let selectionZone = null;
+  let selectionAnchor = null;
+  // Set while a drag is in progress; cleared by the drop handler, so if it
+  // is still set on dragend the drag was cancelled.
+  let dragState = null;
+
   const inboxList = document.getElementById("inbox-list");
   const pageList = document.getElementById("page-list");
   const inboxCount = document.getElementById("inbox-count");
@@ -56,10 +65,95 @@
   }
 
   function render() {
+    pruneSelection();
     renderList(inboxList, state.inbox, "inbox");
     renderList(pageList, state.page, "page");
     inboxCount.textContent = state.inbox.length;
     pageCount.textContent = state.page.length;
+    updateSelectionUI();
+  }
+
+  // --- Selection ---
+
+  function pruneSelection() {
+    for (const id of Array.from(selection)) {
+      const found = findCard(id);
+      if (!found || found.zone !== selectionZone) selection.delete(id);
+    }
+    if (selection.size === 0) {
+      selectionZone = null;
+      selectionAnchor = null;
+    }
+  }
+
+  function clearSelection() {
+    if (selection.size === 0) return;
+    selection.clear();
+    selectionZone = null;
+    selectionAnchor = null;
+    updateSelectionUI();
+  }
+
+  // Toggles classes in place rather than re-rendering, so a double-click
+  // to edit still lands on the same element.
+  function updateSelectionUI() {
+    document.querySelectorAll(".card").forEach((el) => {
+      el.classList.toggle("selected", selection.has(el.dataset.id));
+    });
+    document.querySelectorAll(".selection-info").forEach((el) => {
+      const active = selectionZone === el.dataset.zone && selection.size > 0;
+      el.classList.toggle("hidden", !active);
+      if (active) {
+        el.querySelector(".selection-count").textContent = `${selection.size} selected`;
+      }
+    });
+  }
+
+  function handleCardClick(id, zone, shiftKey) {
+    if (selectionZone !== zone) {
+      selection.clear();
+      selectionZone = zone;
+      selectionAnchor = null;
+    }
+    const arr = zoneArray(zone);
+    const a = selectionAnchor ? arr.findIndex((c) => c.id === selectionAnchor) : -1;
+    const b = arr.findIndex((c) => c.id === id);
+    if (shiftKey && a !== -1 && b !== -1) {
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      for (let i = lo; i <= hi; i++) selection.add(arr[i].id);
+    } else {
+      if (selection.has(id)) selection.delete(id);
+      else selection.add(id);
+      selectionAnchor = id;
+    }
+    if (selection.size === 0) {
+      selectionZone = null;
+      selectionAnchor = null;
+    }
+    updateSelectionUI();
+  }
+
+  // The ids that move together with this card, in their current order:
+  // the whole selection if the card is part of it, otherwise just the card.
+  function blockIdsFor(id, zone) {
+    if (selection.has(id) && selectionZone === zone) {
+      return zoneArray(zone).filter((c) => selection.has(c.id)).map((c) => c.id);
+    }
+    return [id];
+  }
+
+  function takeCards(ids) {
+    const cards = [];
+    for (const id of ids) {
+      const found = findCard(id);
+      if (found) cards.push(found.arr.splice(found.idx, 1)[0]);
+    }
+    return cards;
+  }
+
+  function followSelection(ids, toZone) {
+    if (ids.some((id) => selection.has(id))) selectionZone = toZone;
   }
 
   function renderList(listEl, items, zone) {
@@ -75,6 +169,7 @@
     li.draggable = true;
     li.dataset.id = item.id;
     li.dataset.zone = zone;
+    if (selection.has(item.id)) li.classList.add("selected");
 
     const handle = document.createElement("span");
     handle.className = "drag-handle";
@@ -95,7 +190,9 @@
     const moveBtn = document.createElement("button");
     moveBtn.className = "move-btn";
     moveBtn.textContent = zone === "inbox" ? "→" : "←";
-    moveBtn.title = zone === "inbox" ? "Send to arrangement" : "Send back to fragments";
+    moveBtn.title = zone === "inbox"
+      ? "Send to arrangement (moves all selected lines if this one is selected)"
+      : "Send back to fragments (moves all selected lines if this one is selected)";
     moveBtn.addEventListener("click", () => {
       moveCard(item.id, zone === "inbox" ? "page" : "inbox");
     });
@@ -112,13 +209,43 @@
 
     li.appendChild(actions);
 
+    // Click a card to select it; shift-click to select a run of cards.
+    li.addEventListener("mousedown", (e) => {
+      // Stop shift-click from highlighting text across cards.
+      if (e.shiftKey && !textEl.isContentEditable) e.preventDefault();
+    });
+    li.addEventListener("click", (e) => {
+      if (e.target.closest("button") || textEl.isContentEditable) return;
+      handleCardClick(item.id, zone, e.shiftKey);
+    });
+
     li.addEventListener("dragstart", (e) => {
+      const ids = blockIdsFor(item.id, zone);
+      dragState = { ids, draggedId: item.id };
       li.classList.add("dragging");
+      if (ids.length > 1) {
+        li.dataset.blockLabel = `${ids.length} lines`;
+        // Hide the rest of the block once the browser has captured the
+        // drag image, so the dragged card stands in for the whole block.
+        setTimeout(() => {
+          for (const id of ids) {
+            if (id === item.id) continue;
+            const el = document.querySelector(`.card[data-id="${id}"]`);
+            if (el) el.classList.add("drag-hidden");
+          }
+        }, 0);
+      }
       e.dataTransfer.setData("text/plain", item.id);
       e.dataTransfer.effectAllowed = "move";
     });
     li.addEventListener("dragend", () => {
       li.classList.remove("dragging");
+      if (dragState) {
+        // Drop never happened (cancelled or dropped outside a list):
+        // restore the lists from state.
+        dragState = null;
+        render();
+      }
     });
 
     return li;
@@ -172,10 +299,13 @@
   function moveCard(id, toZone) {
     const found = findCard(id);
     if (!found || found.zone === toZone) return;
-    const [card] = found.arr.splice(found.idx, 1);
-    zoneArray(toZone).push(card);
+    const ids = blockIdsFor(id, found.zone);
+    const cards = takeCards(ids);
+    zoneArray(toZone).push(...cards);
+    followSelection(ids, toZone);
     saveState();
     render();
+    if (cards.length > 1) showToast(`Moved ${cards.length} lines`);
   }
 
   function removeCard(id) {
@@ -253,19 +383,33 @@
     listEl.addEventListener("drop", (e) => {
       e.preventDefault();
       listEl.classList.remove("drag-over");
-      const id = e.dataTransfer.getData("text/plain");
-      const found = findCard(id);
-      if (!found) return;
+      const draggedId = dragState ? dragState.draggedId : e.dataTransfer.getData("text/plain");
+      const ids = dragState ? dragState.ids : [draggedId];
+      dragState = null;
+      if (!findCard(draggedId)) {
+        render();
+        return;
+      }
 
       // DOM was already reordered live during dragover, so read the
-      // intended position from the DOM before touching the data model.
-      const domIds = Array.from(listEl.children).map((el) => el.dataset.id);
-      const insertAt = domIds.indexOf(id);
+      // intended position from the DOM before touching the data model:
+      // count the cards before the dragged one that aren't moving with it.
+      const moving = new Set(ids);
+      let insertAt = -1;
+      let before = 0;
+      for (const el of listEl.children) {
+        if (el.dataset.id === draggedId) {
+          insertAt = before;
+          break;
+        }
+        if (!moving.has(el.dataset.id)) before++;
+      }
 
-      const [card] = found.arr.splice(found.idx, 1);
+      const cards = takeCards(ids);
       const targetArr = zoneArray(zone);
-      const at = insertAt < 0 ? targetArr.length : insertAt;
-      targetArr.splice(at, 0, card);
+      const at = insertAt < 0 ? targetArr.length : Math.min(insertAt, targetArr.length);
+      targetArr.splice(at, 0, ...cards);
+      followSelection(ids, zone);
 
       saveState();
       render();
@@ -273,7 +417,7 @@
   }
 
   function getCardAfterPoint(listEl, y) {
-    const cards = Array.from(listEl.querySelectorAll(".card:not(.dragging)"));
+    const cards = Array.from(listEl.querySelectorAll(".card:not(.dragging):not(.drag-hidden)"));
     let closest = null;
     let closestOffset = Number.NEGATIVE_INFINITY;
     for (const card of cards) {
@@ -419,8 +563,21 @@
     if (e.target === helpOverlay) closeHelp();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !helpOverlay.classList.contains("hidden")) closeHelp();
-    if (e.key === "Escape" && !loadChoiceOverlay.classList.contains("hidden")) closeLoadChoice();
+    if (e.key !== "Escape") return;
+    if (!helpOverlay.classList.contains("hidden")) closeHelp();
+    else if (!loadChoiceOverlay.classList.contains("hidden")) closeLoadChoice();
+    else if (!document.querySelector(".card-text.editing")) clearSelection();
+  });
+
+  document.querySelectorAll(".clear-selection-btn").forEach((btn) => {
+    btn.addEventListener("click", clearSelection);
+  });
+
+  // Clicking the empty space in a list clears the selection.
+  [inboxList, pageList].forEach((listEl) => {
+    listEl.addEventListener("click", (e) => {
+      if (e.target === listEl) clearSelection();
+    });
   });
 
   function downloadFile(content, filename, mime) {

@@ -24,6 +24,7 @@
     <div class="panel-header">
       <h2>Fragments</h2>
       <span class="count" id="inbox-count">0</span>
+      <span class="selection-info hidden" data-zone="inbox"><span class="selection-count"></span><button class="clear-selection-btn" title="Clear selection (Esc)">Clear</button></span>
       <button id="shuffle-btn" title="Randomise the order of the fragments">Shuffle 🔀</button>
     </div>
 
@@ -42,6 +43,7 @@
     <div class="panel-header">
       <h2>Arrangement</h2>
       <span class="count" id="page-count">0</span>
+      <span class="selection-info hidden" data-zone="page"><span class="selection-count"></span><button class="clear-selection-btn" title="Clear selection (Esc)">Clear</button></span>
     </div>
 
     <ul class="card-list" id="page-list" data-zone="page"></ul>
@@ -81,6 +83,7 @@
       <li>Paste a block of text into <strong>Fragments</strong> and click <em>Add All</em> (it splits one line per row), or add a single line/word with the quick-add field.</li>
       <li>Click <em>Shuffle</em> to randomise the order of your fragments — a good way to notice lines you'd otherwise skip past.</li>
       <li>Drag fragments into the <strong>Arrangement</strong> panel to build your piece, and drag to reorder within either list.</li>
+      <li>To move several lines together, such as a couplet or a whole verse, click each line to select it (or click one and shift-click another to select everything in between). Then drag any selected line, or use its arrow button, and the whole block moves with it, in order. Click a selected line again to deselect it, or press Esc to clear the selection.</li>
       <li>Double-click any line's text, in Fragments or the Arrangement, to edit it in place.</li>
       <li>Everything autosaves in your browser. Use <em>Export arrangement (.txt)</em> to download your finished piece, or <em>Save progress for later (.json)</em> to save and reload an in-progress session.</li>
     </ul>
